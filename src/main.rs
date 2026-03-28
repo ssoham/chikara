@@ -1,4 +1,6 @@
+mod commands;
 mod db;
+mod utils;
 
 use poise::serenity_prelude as serenity;
 use sqlx::postgres::PgPoolOptions;
@@ -28,7 +30,7 @@ async fn main() -> anyhow::Result<()> {
 
     let gemini_token = std::env::var("GEMINI_API_TOKEN").expect("missing GEMINI_API_TOKEN");
     let gemini = gemini_rust::Gemini::new(gemini_token);
-    
+
     let framework = poise::Framework::builder()
         .options(poise::FrameworkOptions {
             commands: vec![age()],
