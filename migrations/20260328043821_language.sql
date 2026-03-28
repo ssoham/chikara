@@ -1,6 +1,6 @@
 -- Add migration script here
 -- Use an ENUM for categories to ensure data integrity and easier filtering
-CREATE TYPE category AS ENUM ('ci', 'output', 'textbooko', 'anki', 'milestone');
+CREATE TYPE category AS ENUM ('ci', 'output', 'textbook', 'anki', 'milestone');
 -- adding future jp support
 CREATE TYPE subcategory AS ENUM ('reading', 'listening', 'writing', 'speaking', 'vocab', 'rtk', 'other');
 
@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS session_log (
     category category NOT NULL,
     subcategory subcategory DEFAULT 'other',
 
-    duration_minutes INTEGER NOT NULL DEFAULT 0,
+    duration_minutes INTEGER,
     
     content TEXT,
     
