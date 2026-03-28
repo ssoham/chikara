@@ -12,6 +12,7 @@ Rust-based Discord bot written to keep track of language learning habits
 
 ## Future Plans:
 - migrate the stopwatch to a separate db
+- tracing 
 
 ### Note
 mostly a project to learn rust! don't judge the habits too much

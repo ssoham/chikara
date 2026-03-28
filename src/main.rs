@@ -26,6 +26,9 @@ async fn main() -> anyhow::Result<()> {
     let intents = serenity::GatewayIntents::non_privileged();
     let database_url = std::env::var("DATABASE_URL").expect("missing DATABASE_URL");
 
+    let gemini_token = std::env::var("GEMINI_API_TOKEN").expect("missing GEMINI_API_TOKEN");
+    let gemini = gemini_rust::Gemini::new(gemini_token);
+    
     let framework = poise::Framework::builder()
         .options(poise::FrameworkOptions {
             commands: vec![age()],
