@@ -110,12 +110,29 @@ async fn status(ctx: Context<'_>) -> Result<(), Error> {
 #[poise::command(slash_command)]
 async fn log(ctx: Context<'_>,
     #[description="language"] language_code: String,
-    #[description="category"] category: db::schema::Category,
+    #[description="category"] category: Category,
     #[description="subcategory"] subcategory: Subcategory,
     #[description="duration"] duration_minutes: Option<i32>,
     #[description="content"] content: Option<String>,
     #[description="date in YYMMDD"] date: Option<String>
 ) -> Result<(), Error> {
     
+    let created_at = match date {
+        Some(d) => {
+            let formated_date = format!("20{}", &d);
+            match time::OffsetDateTime::parse(&formated_date, &time::format_description::parse("[year][month][day]")?) {
+                Ok(dt) => Some(dt),
+                Err(_) => {
+                    ctx.say("Invalid date format. Please use YYMMDD.").await?;
+                    return Ok(());
+                }
+            }
+        },
+        // if nothing thten we just use the default value in our query which is basically now.
+        None => None
+    };
+
+    db::query::add_session(pool, &language_code, category, subcategory, duration_minutes, content.as_deref(), created_at);
+
     Ok(())
 }
