@@ -5,7 +5,7 @@ use crate::utils::util;
 use crate::db::query;
 
 pub fn commands() -> Vec<poise::Command<Data, Error>> {
-    vec![get_latest()]
+    vec![latest()]
 }
 
 #[poise::command(slash_command, prefix_command)]
@@ -14,7 +14,7 @@ pub async fn latest(ctx: Context<'_>,
     
     // we want to get the last <= 5 sessions for a specified language
     // if no language is specified, get 5 last sessions in total across all languages
-    let sessions = match language_code {
+    let sessions = match &language_code {
         Some(language) => query::get_sessions_by_language(&ctx.data().pool, &language, Some(5)).await?,
         None => query::get_sessions(&ctx.data().pool, Some(5)).await?
     };
@@ -24,7 +24,12 @@ pub async fn latest(ctx: Context<'_>,
     // | --- | --- | --- | --- | --- |
     // | 2024-01-01 | kr | ci - r | 30
 
-    let mut table = String::from("| Date | Language | Category - Subcategory | Duration (min) | Content |\n| --- | --- | --- | --- | --- |\n");
+    // let mut table = String::from("| Date | Language | Category - Subcategory | Duration (min) | Content |\n| --- | --- | --- | --- | --- |\n");
+    let mut table = String::from(
+        "Date       | Lang | Category - Subcategory | Time (m) | Content\n\
+        -----------|------|------------------------|---------|---------\n"
+    );
+    
     for session in sessions {
         let date = session.created_at.format(format_description!("[year]-[month]-[day]"))?;
         let language = session.language_code;
@@ -33,14 +38,11 @@ pub async fn latest(ctx: Context<'_>,
             d.to_string()
         );
         let content = session.content.unwrap_or_else(|| "N/A".to_string());
-        table.push_str(&format!("| {} | {} | {} | {} | {} |\n
-            ", date, language, category, duration, content));
+        table.push_str(&format!("{:<10} | {:<4} | {:<22} | {:<8} | {}\n", 
+            date, language, category, duration, content
+        ));
     }
 
-    ctx.send(poise::CreateReply::default().embed(
-        util::create_embed(&format!("Latest Sessions:\n```\n{}\n```", table), false)
-    ).reply(true)).await?;
-
-
+    ctx.reply(&format!("\n```\n{}\n```", table)).await?;
     Ok(())
 }
