@@ -39,10 +39,8 @@ async fn main() -> anyhow::Result<()> {
             ..Default::default()
         })
         .setup(|ctx, _ready, framework| {
-            Box::pin(async move {
-                // let guild_id = serenity::GuildId::new(638534279353204756); 
-        
-                // poise::builtins::register_in_guild(ctx, &framework.options().commands, guild_id).await?;
+            Box::pin(async move {        
+                // poise::builtins::register_in_guild(ctx, &[] as &[poise::Command<Data, Error>], guild_id).await?;
                 poise::builtins::register_globally(ctx, &framework.options().commands).await?;
                 Ok(Data { pool, gemini })
             })

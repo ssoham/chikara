@@ -1,7 +1,6 @@
 use time::macros::format_description;
 
 use crate::{Context, Data, Error};
-use crate::utils::util;
 use crate::db::query;
 
 pub fn commands() -> Vec<poise::Command<Data, Error>> {
@@ -14,17 +13,12 @@ pub async fn latest(ctx: Context<'_>,
     
     // we want to get the last <= 5 sessions for a specified language
     // if no language is specified, get 5 last sessions in total across all languages
+
     let sessions = match &language_code {
         Some(language) => query::get_sessions_by_language(&ctx.data().pool, &language, Some(5)).await?,
         None => query::get_sessions(&ctx.data().pool, Some(5)).await?
     };
 
-    // now i want to format this nicely into a table. i think something like 
-    // | date | language | category - subcategory | duration | content |
-    // | --- | --- | --- | --- | --- |
-    // | 2024-01-01 | kr | ci - r | 30
-
-    // let mut table = String::from("| Date | Language | Category - Subcategory | Duration (min) | Content |\n| --- | --- | --- | --- | --- |\n");
     let mut table = String::from(
         "Date       | Lang | Category - Subcategory | Time (m) | Content\n\
         -----------|------|------------------------|---------|---------\n"
