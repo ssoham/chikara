@@ -2,12 +2,14 @@ use std::sync::OnceLock;
 use std::time::Instant;
 use tokio::sync::Mutex;
 
+use crate::utils::util;
+use crate::{Data, Error, Context};
 use crate::db;
 use crate::db::schema::{Category, Subcategory};
 
-struct Data {}
-type Error = Box<dyn std::error::Error + Send + Sync>;
-type Context<'a> = poise::Context<'a, Data, Error>;
+// struct Data {}
+// type Error = Box<dyn std::error::Error + Send + Sync>;
+// type Context<'a> = poise::Context<'a, Data, Error>;
 
 // need to define a global variable
 // mutex to ensure only one session at a time 
@@ -18,6 +20,17 @@ static STOPWATCH: OnceLock<Mutex<Option<(String, Category, Subcategory, Instant)
 // ' is just used to mark lifetime of the reference
 fn get_stopwatch() -> &'static Mutex<Option<(String, Category, Subcategory, Instant)>> {
     STOPWATCH.get_or_init(|| Mutex::new(None))
+}
+
+pub fn commands() -> Vec<poise::Command<Data, Error>> {
+    vec![
+        start(),
+        stop(),
+        cancel(),
+        status(),
+        log(),
+        write()
+    ]
 }
 
 // can look into poise::ChoiceParameter for autocomplete
@@ -33,7 +46,9 @@ async fn start(
     let category_enum: db::schema::Category = match category.parse() {
         Ok(c) => c,
         Err(_) => {
-            ctx.say(format!("{} is an invalid category. Valid categories are ci, output, textbook, anki, milestone.", category)).await?;
+            ctx.send(poise::CreateReply::default().embed(
+                util::create_embed(&format!("{} is an invalid category. Valid categories are ci, output, textbook, anki, milestone.", category), true)
+            ).reply(true).ephemeral(true)).await?;
             return Ok(());
         }
     };
@@ -42,7 +57,9 @@ async fn start(
         Some(s) => match s.parse() {
             Ok(sc) => sc,
             Err(_) => {
-                ctx.say(format!("{} is an invalid subcategory. Valid subcategories are r, l, w, s, v, rtk, other.", s)).await?;
+                ctx.send(poise::CreateReply::default().embed(
+                    util::create_embed(&format!("{} is an invalid subcategory. Valid subcategories are r, l, w, s, v, rtk, other.", s), true)
+                ).reply(true).ephemeral(true)).await?;
                 return Ok(());
             }
         }
@@ -61,7 +78,9 @@ async fn start(
                             language_code, category, subcategory.as_deref().unwrap_or("none"));
 
         *timer = Some((language_code, category_enum, subcategory_enum, Instant::now()));
-        ctx.say(message).await?;
+        ctx.send(poise::CreateReply::default().embed(
+            util::create_embed(&message, false)
+        ).reply(true)).await?;
     }
 
     Ok(())
@@ -71,13 +90,18 @@ async fn start(
 async fn stop(ctx: Context<'_>) -> Result<(), Error> {
     let mut timer = get_stopwatch().lock().await;
     if timer.is_none() {
-        ctx.say("No current session").await?;
+        // ctx.say("No current session").await?;
+        ctx.send(poise::CreateReply::default().embed(
+            util::create_embed("No current session", false)
+        ).reply(true).ephemeral(true)).await?;
     } else {
-        let (language_code, category, subcategory, start) = timer.unwrap();
+        let (language_code, category, subcategory, start) = timer.take().unwrap();
         *timer = None;
-        ctx.say(format!("Session stopped. Duration: {} minutes", start.elapsed().as_secs() / 60)).await?;
-
-        db::query::add_session(pool, &language_code, category, subcategory, Some((start.elapsed().as_secs() / 60) as i32), None, None).await?
+        // ctx.say(format!("Session stopped. Duration: {} minutes", start.elapsed().as_secs() / 60)).await?;
+        ctx.send(poise::CreateReply::default().embed(
+            util::create_embed(&format!("Session stopped. Duration: {} minutes", start.elapsed().as_secs() / 60), false)
+        ).reply(true)).await?;
+        db::query::add_session(&ctx.data().pool, &language_code, category, subcategory, Some((start.elapsed().as_secs() / 60) as i32), None, None).await?
     }
 
     Ok(())
@@ -87,7 +111,10 @@ async fn stop(ctx: Context<'_>) -> Result<(), Error> {
 async fn cancel(ctx: Context<'_>) -> Result<(), Error> {
     let mut timer = get_stopwatch().lock().await;
     *timer = None;
-    ctx.say("Session cancelled.").await?;
+    ctx.send(poise::CreateReply::default().embed(
+        util::create_embed("Session cancelled.", false)
+    ).reply(true)).await?;
+    // ctx.say("Session cancelled.").await?;
     Ok(())
 }
 
@@ -98,10 +125,16 @@ async fn status(ctx: Context<'_>) -> Result<(), Error> {
     // * dereference to remove mutex guard and get Option
     // & without this, we would be borrowing and moving the stuff out of the Option
     if let Some((_, _, _, start)) = &*timer {
-        ctx.say(format!("Current session duration of {} minutes",
-                        start.elapsed().as_secs() / 60)).await?;
+        ctx.send(poise::CreateReply::default().embed(
+            util::create_embed(&format!("Current session duration of {} minutes",
+                                    start.elapsed().as_secs() / 60), false)
+        ).reply(true)).await?;
+        // ctx.say(format!("Current session duration of {} minutes",
+        //                 start.elapsed().as_secs() / 60)).await?;
     } else {
-        ctx.say("No current session").await?;
+        ctx.send(poise::CreateReply::default().embed(
+            util::create_embed("No current session", true)
+        ).reply(true).ephemeral(true)).await?;
     }
 
     Ok(())
@@ -119,11 +152,14 @@ async fn log(ctx: Context<'_>,
     
     let created_at = match date {
         Some(d) => {
-            let formated_date = format!("20{}", &d);
-            match time::OffsetDateTime::parse(&formated_date, &time::format_description::parse("[year][month][day]")?) {
-                Ok(dt) => Some(dt),
+            let formated_date = format!("20{}-{}-{}", &d[..2], &d[2..4], &d[4..6]);
+            match time::Date::parse(&formated_date, &time::format_description::parse("[year]-[month]-[day]")?) {
+                Ok(dt) => Some(dt.with_hms(20, 0, 0).unwrap().assume_utc()),
                 Err(_) => {
-                    ctx.say("Invalid date format. Please use YYMMDD.").await?;
+                        ctx.send(poise::CreateReply::default().embed(
+                            util::create_embed("Invalid date format. Please use YYMMDD.", true)
+                        ).reply(true).ephemeral(true)).await?;
+                    // ctx.say("Invalid date format. Please use YYMMDD.").await?;
                     return Ok(());
                 }
             }
@@ -132,7 +168,29 @@ async fn log(ctx: Context<'_>,
         None => None
     };
 
-    db::query::add_session(pool, &language_code, category, subcategory, duration_minutes, content.as_deref(), created_at);
+    db::query::add_session(&ctx.data().pool, &language_code, category, subcategory, duration_minutes, content.as_deref(), created_at).await?;
+    ctx.send(poise::CreateReply::default().embed(
+        util::create_embed("Session added.", false)
+    ).reply(true)).await?;
 
     Ok(())
 }
+
+#[poise::command(slash_command, prefix_command)]
+async fn write(ctx: Context<'_>,
+    #[description="language"] language_code: String,
+    #[description="content"] content: String) -> Result<(), Error> {
+        // first we need to query the llm
+        ctx.defer().await?;
+        let response = util::llm_grader(&ctx.data().gemini, &language_code, &content).await?;
+        let data: util::GradeResponse = serde_json::from_value(response.clone())?;
+        let embed = util::create_embed("Daily Log Graded", false)
+            .field("Grade", format!("**{}**/10", data.grade), false)
+            .field("Native Version", data.native_version, false)
+            .field("Explanation", data.explanation, false);
+        ctx.send(poise::CreateReply::default().embed(embed)).await?;
+
+        db::query::add_log_grade(&ctx.data().pool, &language_code, &content, Some(response)).await?;
+        
+        Ok(())
+    }

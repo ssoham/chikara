@@ -40,14 +40,32 @@ pub async fn add_session(pool: &sqlx::PgPool,
     Ok(())
 }
 
-pub async fn get_sessions(pool: &sqlx::PgPool, language_code: &str) -> anyhow::Result<Vec<SessionLog>> {
+pub async fn get_sessions_by_language(pool: &sqlx::PgPool, language_code: &str, limit: Option<i32>) -> anyhow::Result<Vec<SessionLog>> {
     let sessions = sqlx::query_as!(
         SessionLog,
         r#"
         SELECT id, language_code, category AS "category: Category", subcategory AS "subcategory!: Subcategory", duration_minutes, content, metadata, created_at FROM session_log 
         WHERE language_code = $1 ORDER BY created_at DESC
+        LIMIT COALESCE($2, 100)
         "#,
-        language_code
+        language_code,
+        limit
+    )
+    .fetch_all(pool)
+    .await?;
+
+    Ok(sessions)
+}
+
+pub async fn get_sessions(pool: &sqlx::PgPool, limit: Option<i32>) -> anyhow::Result<Vec<SessionLog>> {
+    let sessions = sqlx::query_as!(
+        SessionLog,
+        r#"
+        SELECT id, language_code, category AS "category: Category", subcategory AS "subcategory!: Subcategory", duration_minutes, content, metadata, created_at FROM session_log 
+        ORDER BY created_at DESC
+        LIMIT COALESCE($1, 100)
+        "#,
+        limit
     )
     .fetch_all(pool)
     .await?;

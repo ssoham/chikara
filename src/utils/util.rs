@@ -1,5 +1,7 @@
 use std::str::FromStr;
 
+use poise::serenity_prelude as serenity;
+
 use crate::db;
 
 pub async fn llm_grader(
@@ -29,6 +31,19 @@ pub async fn llm_grader(
         "native_version": native_vers,
         "explanation": explanation
     }))
+}
+
+pub fn create_embed(desc: &str, is_error: bool) -> serenity::CreateEmbed {
+    serenity::CreateEmbed::default()
+        .colour(if is_error { 0xF082A6 } else { 0x7CB2EF})
+        .description(desc)
+}
+
+#[derive(serde::Deserialize)]
+pub struct GradeResponse {
+    pub grade: f64,
+    pub native_version: String,
+    pub explanation: String
 }
 
 impl FromStr for db::schema::Category {

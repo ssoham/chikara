@@ -8,6 +8,7 @@ anyhow = "1.0.102"
 dotenvy = "0.15.7"
 gemini-rust = "1.7.1"
 poise = "0.6.1"
+serde = "1.0.228"
 serde_json = "1.0.149"
 sqlx = { version = "0.8.6", features = ["time", "postgres", "migrate", "runtime-tokio"] }
 time = { version = "0.3.47", features = ["macros"] }
