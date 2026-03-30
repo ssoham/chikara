@@ -1,5 +1,5 @@
 use std::sync::OnceLock;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
 
 use crate::utils::util;
@@ -7,18 +7,23 @@ use crate::{Data, Error, Context};
 use crate::db;
 use crate::db::schema::{Category, Subcategory};
 
-// struct Data {}
-// type Error = Box<dyn std::error::Error + Send + Sync>;
-// type Context<'a> = poise::Context<'a, Data, Error>;
+struct TimedSession {
+    language_code: String,
+    category: Category,
+    subcategory: Subcategory,
+    start_time: Option<Instant>,
+    total: Duration
+}
+
 
 // need to define a global variable
 // mutex to ensure only one session at a time 
 // OnceLock to allow compile-time initialization
-static STOPWATCH: OnceLock<Mutex<Option<(String, Category, Subcategory, Instant)>>> = OnceLock::new();
+static STOPWATCH: OnceLock<Mutex<Option<TimedSession>>> = OnceLock::new();
 
 // &'static - data is valid until end of program. 
 // ' is just used to mark lifetime of the reference
-fn get_stopwatch() -> &'static Mutex<Option<(String, Category, Subcategory, Instant)>> {
+fn get_stopwatch() -> &'static Mutex<Option<TimedSession>> {
     STOPWATCH.get_or_init(|| Mutex::new(None))
 }
 
@@ -26,6 +31,8 @@ pub fn commands() -> Vec<poise::Command<Data, Error>> {
     vec![
         start(),
         stop(),
+        pause(),
+        resume(),
         cancel(),
         status(),
         log(),
@@ -77,7 +84,13 @@ async fn start(
                             // some partial borrowing thing going on with the match enum
                             language_code, category, subcategory.as_deref().unwrap_or("none"));
 
-        *timer = Some((language_code, category_enum, subcategory_enum, Instant::now()));
+        *timer = Some(TimedSession {
+            language_code,
+            category: category_enum,
+            subcategory: subcategory_enum,
+            start_time: Some(Instant::now()),
+            total: Duration::from_secs(0)
+        });
         ctx.send(poise::CreateReply::default().embed(
             util::create_embed(&message, false)
         ).reply(true)).await?;
@@ -90,18 +103,17 @@ async fn start(
 async fn stop(ctx: Context<'_>) -> Result<(), Error> {
     let mut timer = get_stopwatch().lock().await;
     if timer.is_none() {
-        // ctx.say("No current session").await?;
         ctx.send(poise::CreateReply::default().embed(
             util::create_embed("No current session", false)
         ).reply(true).ephemeral(true)).await?;
     } else {
-        let (language_code, category, subcategory, start) = timer.take().unwrap();
+        let session = timer.take().unwrap();
         *timer = None;
-        // ctx.say(format!("Session stopped. Duration: {} minutes", start.elapsed().as_secs() / 60)).await?;
         ctx.send(poise::CreateReply::default().embed(
-            util::create_embed(&format!("Session stopped. Duration: {} minutes", start.elapsed().as_secs() / 60), false)
+            util::create_embed(&format!("Session stopped. Duration: {} minutes", session.total.as_secs() / 60), false)
         ).reply(true)).await?;
-        db::query::add_session(&ctx.data().pool, &language_code, category, subcategory, Some((start.elapsed().as_secs() / 60) as i32), None, None).await?
+        let total_time = session.start_time.map(|s| s.elapsed()).unwrap_or(Duration::ZERO) + session.total;
+        db::query::add_session(&ctx.data().pool, &session.language_code, session.category, session.subcategory, Some((total_time.as_secs() / 60) as i32), None, None).await?
     }
 
     Ok(())
@@ -119,18 +131,67 @@ async fn cancel(ctx: Context<'_>) -> Result<(), Error> {
 }
 
 #[poise::command(slash_command, prefix_command)]
+async fn pause(ctx: Context<'_>) -> Result<(), Error> {
+    let mut timer = get_stopwatch().lock().await;
+
+    if let Some(session) = timer.as_mut() {
+        if let Some(start_time) = session.start_time.take() {
+            session.total += start_time.elapsed();
+            ctx.send(poise::CreateReply::default().embed(
+                util::create_embed(&format!("Session paused at {} minutes.", session.total.as_secs()
+                                        / 60), false)
+            ).reply(true)).await?;
+        } else {
+            ctx.send(poise::CreateReply::default().embed(
+                util::create_embed("Session is already paused.", true)
+            ).reply(true).ephemeral(true)).await?;
+        }
+    } else {
+        ctx.send(poise::CreateReply::default().embed(
+            util::create_embed("No ongoing session.", true)
+        ).reply(true).ephemeral(true)).await?;
+    }
+
+    Ok(())
+} 
+
+#[poise::command(slash_command, prefix_command)]
+async fn resume(ctx: Context<'_>) -> Result<(), Error> {
+    let mut timer = get_stopwatch().lock().await;
+
+    if let Some(session) = timer.as_mut() {
+        if session.start_time.is_none() {
+            session.start_time = Some(Instant::now());
+            ctx.send(poise::CreateReply::default().embed(
+                util::create_embed("Session resumed.", false)
+            ).reply(true)).await?;
+        } else {
+            ctx.send(poise::CreateReply::default().embed(
+                util::create_embed("Session is already running.", true)
+            ).reply(true).ephemeral(true)).await?;
+        }
+    } else {
+        ctx.send(poise::CreateReply::default().embed(
+            util::create_embed("No ongoing session.", true)
+        ).reply(true).ephemeral(true)).await?;
+    }
+
+    Ok(())
+}
+
+#[poise::command(slash_command, prefix_command)]
 async fn status(ctx: Context<'_>) -> Result<(), Error> {
     let timer = get_stopwatch().lock().await;
 
     // * dereference to remove mutex guard and get Option
     // & without this, we would be borrowing and moving the stuff out of the Option
-    if let Some((_, _, _, start)) = &*timer {
+    if let Some(session) = &*timer {
+        let total_time = session.start_time.map(|s| s.elapsed()).unwrap_or(Duration::ZERO) + session.total;
+
         ctx.send(poise::CreateReply::default().embed(
             util::create_embed(&format!("Current session duration of {} minutes",
-                                    start.elapsed().as_secs() / 60), false)
+                                    total_time.as_secs() / 60), false)
         ).reply(true)).await?;
-        // ctx.say(format!("Current session duration of {} minutes",
-        //                 start.elapsed().as_secs() / 60)).await?;
     } else {
         ctx.send(poise::CreateReply::default().embed(
             util::create_embed("No current session", true)
@@ -179,18 +240,19 @@ async fn log(ctx: Context<'_>,
 #[poise::command(slash_command, prefix_command)]
 async fn write(ctx: Context<'_>,
     #[description="language"] language_code: String,
-    #[description="content"] content: String) -> Result<(), Error> {
+    #[description="content"] content: String
+) -> Result<(), Error> {
         // first we need to query the llm
-        ctx.defer().await?;
-        let response = util::llm_grader(&ctx.data().gemini, &language_code, &content).await?;
-        let data: util::GradeResponse = serde_json::from_value(response.clone())?;
-        let embed = util::create_embed("Daily Log Graded", false)
-            .field("Grade", format!("**{}**/10", data.grade), false)
-            .field("Native Version", data.native_version, false)
-            .field("Explanation", data.explanation, false);
-        ctx.send(poise::CreateReply::default().embed(embed)).await?;
+    ctx.defer().await?;
+    let response = util::llm_grader(&ctx.data().gemini, &language_code, &content).await?;
+    let data: util::GradeResponse = serde_json::from_value(response.clone())?;
+    let embed = util::create_embed("Daily Log Graded", false)
+        .field("Grade", format!("**{}**/10", data.grade), false)
+        .field("Native Version", data.native_version, false)
+        .field("Explanation", data.explanation, false);
+    ctx.send(poise::CreateReply::default().embed(embed)).await?;
 
-        db::query::add_log_grade(&ctx.data().pool, &language_code, &content, Some(response)).await?;
-        
-        Ok(())
-    }
+    db::query::add_log_grade(&ctx.data().pool, &language_code, &content, Some(response)).await?;
+    
+    Ok(())
+}
