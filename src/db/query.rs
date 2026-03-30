@@ -73,24 +73,6 @@ pub async fn get_sessions(pool: &sqlx::PgPool, limit: Option<i32>) -> anyhow::Re
     Ok(sessions)
 }
 
-// /milestone kr poopy
-pub async fn add_milestone(pool: &sqlx::PgPool, language_code: &str, content: &str) -> anyhow::Result<()> {
-    sqlx::query_as!(
-        SessionLog,
-        r#"
-        INSERT INTO session_log (language_code, category, subcategory, content)
-        VALUES ($1, 'milestone', 'other', $2)
-        RETURNING id, language_code, category AS "category: Category", subcategory AS "subcategory!: Subcategory", duration_minutes, content, metadata, created_at
-        "#,
-        language_code,
-        content
-    )
-    .fetch_one(pool)
-    .await?;
-
-    Ok(())
-}
-
 pub async fn add_log_grade(pool: &sqlx::PgPool, language_code: &str, content: &str, metadata: Option<sqlx::types::JsonValue>) -> anyhow::Result<()> {
     sqlx::query_as!(
         SessionLog,

@@ -8,7 +8,7 @@ pub async fn llm_grader(
     client: &gemini_rust::Gemini,
     language_code: &str,
     content: &str
-) -> anyhow::Result<(sqlx::types::JsonValue)> {
+) -> anyhow::Result<sqlx::types::JsonValue> {
     let response = client.generate_content()
         .with_system_prompt(format!("You are a language tutor specializing in language {}, and you are grading a student's output.\
                                 Provide strictly a decimal grade from 1-10, with 10 being the best.\
