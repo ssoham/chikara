@@ -21,7 +21,7 @@ pub async fn latest(ctx: Context<'_>,
 
     let mut table = String::from(
         "Date       | Lang | Category - Subcategory | Time (m) | Content\n\
-        -----------|------|------------------------|---------|---------\n"
+        -----------|------|------------------------|----------|---------\n"
     );
     
     for session in sessions {

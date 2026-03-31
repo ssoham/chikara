@@ -109,10 +109,10 @@ async fn stop(ctx: Context<'_>) -> Result<(), Error> {
     } else {
         let session = timer.take().unwrap();
         *timer = None;
-        ctx.send(poise::CreateReply::default().embed(
-            util::create_embed(&format!("Session stopped. Duration: {} minutes", session.total.as_secs() / 60), false)
-        ).reply(true)).await?;
         let total_time = session.start_time.map(|s| s.elapsed()).unwrap_or(Duration::ZERO) + session.total;
+        ctx.send(poise::CreateReply::default().embed(
+            util::create_embed(&format!("Session stopped. Duration: {} minutes", total_time.as_secs() / 60), false)
+        ).reply(true)).await?;
         db::query::add_session(&ctx.data().pool, &session.language_code, session.category, session.subcategory, Some((total_time.as_secs() / 60) as i32), None, None).await?
     }
 
